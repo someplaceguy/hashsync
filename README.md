@@ -207,12 +207,12 @@ Nightly crontab entry on `nas`:
 
 ### Copying Nix closures
 
-[`extras/hashsync-copy-closure.sh`](extras/hashsync-copy-closure.sh) (installed on `PATH` as `hashsync-copy-closure` by the Nix package) works like `nix-copy-closure`, transferring only store paths missing on the destination—and deduplicating their contents against everything already in the destination's `/nix/store`. Rebuilt derivations get fresh store paths, yet often share large portions of their binaries and assets with previous builds, which `hashsync` sends as references.
+[`extras/hashsync-copy-closure.sh`](extras/hashsync-copy-closure.sh) (installed on `PATH` as `hashsync-copy-closure` by the Nix package) runs `nix-copy-closure` over `hashsync ssh`, transferring only store paths missing on the destination—with their signatures—and deduplicating their contents against everything already in the destination's `/nix/store`. Rebuilt derivations get fresh store paths, yet often share large portions of their binaries and assets with previous builds, which `hashsync` sends as references.
 
 **Prerequisites:**
 
-- Both hosts need `nix-store` and `hashsync` in the default SSH `PATH`.
-- Just like `nix-copy-closure`, the destination Nix daemon must trust the SSH user (`root` or listed in `trusted-users` in `nix.conf`), since closures arrive unsigned.
+- Both hosts need Nix (`nix-store`, plus `nix-copy-closure` on the host running the copy—or on the destination when both `--from` and `--to` are given) and `hashsync` in the default SSH `PATH`.
+- Signed paths whose keys are trusted by the destination's Nix daemon (`trusted-public-keys`) can be copied by any user allowed to talk to it. Copying unsigned paths (such as locally built derivations) requires a trusted user (`root` or listed in `trusted-users` in `nix.conf`), just like `nix-copy-closure`.
 - The script uses a dedicated profile called `nix`. On the **destination**, create `~/.config/hashsync/nix.toml`:
 
   ```toml
