@@ -63,7 +63,7 @@ From a checkout of this repository:
 # Build ./result/bin/hashsync and run the full test suite
 $ nix-build
 
-# Install hashsync (along with its man page and helper script) into your profile
+# Install hashsync (along with its man page and helper binary) into your profile
 $ nix-env -f . -i
 ```
 
@@ -95,7 +95,7 @@ If you aren't using Nix, build directly with Cargo. You will need a recent stabl
 $ cargo build --release --locked
 ```
 
-Install `target/release/hashsync` somewhere in your `PATH`, and copy `docs/hashsync.1` to your man path (for instance, `/usr/local/share/man/man1`).
+Install `target/release/hashsync` (and `target/release/hashsync-copy-closure` if you copy Nix closures) somewhere in your `PATH`, and copy `docs/hashsync.1` to your man path (for instance, `/usr/local/share/man/man1`).
 
 ## Quick start
 
@@ -207,13 +207,13 @@ Nightly crontab entry on `nas`:
 
 ### Copying Nix closures
 
-[`extras/hashsync-copy-closure.sh`](extras/hashsync-copy-closure.sh) (installed on `PATH` as `hashsync-copy-closure` by the Nix package) runs `nix-copy-closure` over `hashsync ssh`, transferring only store paths missing on the destination—with their signatures—and deduplicating their contents against everything already in the destination's `/nix/store`. Rebuilt derivations get fresh store paths, yet often share large portions of their binaries and assets with previous builds, which `hashsync` sends as references.
+`hashsync-copy-closure` (installed alongside `hashsync` by the Nix package, or built at `target/release/hashsync-copy-closure` with Cargo) copies Nix store path closures between hosts over `hashsync ssh`, transferring only store paths missing on the destination—with their signatures—and deduplicating their contents against everything already in the destination's `/nix/store`. It speaks `nix-store --serve` directly—running batched metadata queries over plain `ssh` and streaming bulk NARs over `hashsync ssh --batch-stdin --batch-stdout`—avoiding `nix-copy-closure`'s per-path round trips on high-latency links. Rebuilt derivations get fresh store paths, yet often share large portions of their binaries and assets with previous builds, which `hashsync` sends as references.
 
 **Prerequisites:**
 
-- Both hosts need Nix (`nix-store`, plus `nix-copy-closure` on the host running the copy—or on the destination when both `--from` and `--to` are given) and `hashsync` in the default SSH `PATH`.
+- Both hosts need Nix (`nix-store`) and `hashsync` in the default SSH `PATH`. When both `--from` and `--to` are given, the destination host also needs `hashsync-copy-closure` in its SSH `PATH`.
 - Signed paths whose keys are trusted by the destination's Nix daemon (`trusted-public-keys`) can be copied by any user allowed to talk to it. Copying unsigned paths (such as locally built derivations) requires a trusted user (`root` or listed in `trusted-users` in `nix.conf`), just like `nix-copy-closure`.
-- The script uses a dedicated profile called `nix`. On the **destination**, create `~/.config/hashsync/nix.toml`:
+- By default, `hashsync-copy-closure` uses a dedicated profile called `nix` on the destination (`--profile nix` when pulling, `--server-profile nix` when pushing). On the **destination**, create `~/.config/hashsync/nix.toml`:
 
   ```toml
   [[roots]]
@@ -229,16 +229,18 @@ Build the index once with `hashsync update --profile nix`; transfers will keep i
 
 ```sh
 # Push the closure of ./result to server
-$ extras/hashsync-copy-closure.sh --to server ./result
+$ hashsync-copy-closure --to server ./result
 
 # Pull a store path closure from builder
-$ extras/hashsync-copy-closure.sh --from builder /nix/store/...-myapp-1.0
+$ hashsync-copy-closure --from builder /nix/store/...-myapp-1.0
 
 # Copy directly from builder to server (server pulls using your forwarded SSH agent)
-$ extras/hashsync-copy-closure.sh --from builder --to server /nix/store/...-myapp-1.0
+$ hashsync-copy-closure --from builder --to server /nix/store/...-myapp-1.0
 ```
 
-For host-to-host copies (`--from` and `--to` together), `builder` must accept a key loaded in your SSH agent and `server` must already have `builder`'s host key in its `known_hosts` (there is no interactive TTY to confirm new host keys).
+`hashsync-copy-closure` forwards `hashsync ssh` options such as `--wait`, `--no-update`, `--scan-immutable`, `--compact`, `--compression-level`, `--ssh`, `-l`, `--hashsync-path`, `-q`, `--no-human-readable`, `--profile`/`--config` (local `hashsync` config, overriding `--profile nix` on `--from`), and `--server-profile`/`--server-config` (remote `hashsync` config, overriding `--server-profile nix` on `--to`); run `hashsync-copy-closure --help` for the full list. The small metadata `ssh` query reuses your normal SSH configuration (including `ControlMaster`), while `hashsync-copy-closure` appends `-o ControlPath=none` to the `--ssh` command it passes to `hashsync ssh` because a shared `ControlMaster` connection slows down deduplicated streams (verification round trips wait behind bulk stream data); a `-S` or `-o ControlPath=...` option in your `--ssh` command takes precedence.
+
+For host-to-host copies (`--from` and `--to` together), `builder` must accept a key loaded in your SSH agent and `server` must already have `builder`'s host key in its `known_hosts` (there is no interactive TTY to confirm new host keys). In this mode, `--ssh` applies locally to connect to the destination (and `-l` is disallowed—use `USER@HOST` instead); all other options are forwarded to `hashsync-copy-closure --from` on the destination (`--profile`/`--config` select the destination's config; `--server-profile`/`--server-config` select the source's config).
 
 ### Disk images and database dumps
 
@@ -361,8 +363,6 @@ Whenever you add, rename, or remove a command, option, or configuration key, upd
 
 Copyright 2026 Ricardo Correia.
 
-`hashsync` is licensed under the GNU General Public License, version 3 or later; see [`COPYING`](COPYING). Compiled binaries bundle third-party libraries whose licenses are collected in [`THIRD-PARTY-NOTICES`](THIRD-PARTY-NOTICES).
-
-[`extras/hashsync-copy-closure.sh`](extras/hashsync-copy-closure.sh) is separately licensed under the Apache License 2.0 so you can modify and embed it freely; see [`extras/LICENSE-Apache-2.0`](extras/LICENSE-Apache-2.0).
+`hashsync` and `hashsync-copy-closure` are licensed under the GNU General Public License, version 3 or later; see [`COPYING`](COPYING). Compiled binaries bundle third-party libraries whose licenses are collected in [`THIRD-PARTY-NOTICES`](THIRD-PARTY-NOTICES).
 
 [^1]: Measured using the [GPT-2 repository](https://huggingface.co/openai-community/gpt2) on Hugging Face from 2021-05-19 (`v1`) and 2024-02-19 (`v2`), where `v2` adds a safetensors file and three ONNX files sharing weights with earlier checkpoints. Both endpoints ran on a single VM (24 vCPUs on an AMD Ryzen AI 9 HX 370, 16 GiB RAM) using `hashsync` 1.0.0, OpenSSH, and `rsync` 3.5.1 patched with [`extras/rsync-3.5.1.patch`](https://github.com/someplaceguy/hashsync/blob/v1.0.0/extras/rsync-3.5.1.patch), throttled to 2 MiB/s in each direction.

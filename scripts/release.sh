@@ -114,11 +114,11 @@ step "setting the version to $version"
 # The cargo commands below run offline, and only see the crates in Cargo's
 # cache.
 ./shell.sh cargo fetch --locked
-# The first version line of Cargo.toml is that of [package].
+# The first version line of Cargo.toml is that of [workspace.package].
 sed -i "0,/^version = \".*\"\$/s//version = \"$version\"/" Cargo.toml
 ./shell.sh cargo update --workspace --offline
 # With --locked, this also fails if Cargo.lock doesn't match Cargo.toml.
-pkgid=$(./shell.sh cargo pkgid --locked --offline)
+pkgid=$(./shell.sh cargo pkgid -p hashsync --locked --offline)
 [ "${pkgid##*[#@]}" = "$version" ] ||
 	fail "the crate has the package ID '$pkgid' instead of version $version"
 

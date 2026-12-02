@@ -91,7 +91,7 @@ in
 
 rustPlatform.buildRustPackage {
   pname = cargoToml.package.name;
-  version = cargoToml.package.version;
+  version = cargoToml.workspace.package.version;
 
   inherit src;
 
@@ -103,7 +103,7 @@ rustPlatform.buildRustPackage {
   cargoTestFlags = [ "--locked" ];
 
   buildNoDefaultFeatures = true;
-  buildFeatures = features;
+  buildFeatures = map (f: "hashsync/${f}") features;
 
   env = lib.optionalAttrs (targetRustflags != [ ]) {
     "CARGO_TARGET_${stdenv.hostPlatform.rust.cargoEnvVarTarget}_RUSTFLAGS" =
@@ -117,7 +117,6 @@ rustPlatform.buildRustPackage {
 
   nativeBuildInputs = [
     installShellFiles
-    makeWrapper
     rustPlatform.bindgenHook
   ]
   ++ lib.optionals shell [
@@ -132,11 +131,6 @@ rustPlatform.buildRustPackage {
     zstd
   ];
 
-  # patchShebangs points the `#!/usr/bin/env bash` of hashsync-copy-closure
-  # at this bash. With strictDeps, which buildRustPackage turns on, it only
-  # looks for interpreters in buildInputs.
-  buildInputs = [ bashNonInteractive ];
-
   doCheck = canRun;
 
   # The transfer tests run rsync with `hashsync ssh` as its remote shell,
@@ -150,21 +144,9 @@ rustPlatform.buildRustPackage {
   postInstall = ''
     installManPage docs/hashsync.1
 
-    # hashsync-copy-closure runs the hashsync in the PATH. The wrapper puts the
-    # hashsync of this package first, but only on this host: with both --from
-    # and --to, the destination runs the functions of the script with its own
-    # PATH. The script stays out of bin so that its usage message shows its
-    # name, not the name of a wrapped file.
-    install -Dm755 extras/hashsync-copy-closure.sh \
-      $out/libexec/hashsync/hashsync-copy-closure
-    makeWrapper $out/libexec/hashsync/hashsync-copy-closure \
-      $out/bin/hashsync-copy-closure --prefix PATH : $out/bin
-
     # The licenses of the bundled code require their notices to come with the
-    # binary, and the Apache License requires its text to come with
-    # hashsync-copy-closure.
-    install -Dm644 -t $out/share/doc/hashsync COPYING THIRD-PARTY-NOTICES \
-      extras/LICENSE-Apache-2.0
+    # binary.
+    install -Dm644 -t $out/share/doc/hashsync COPYING THIRD-PARTY-NOTICES
   '';
 
   # `install-check.sh` checks the binary as installed, after the fixup that
@@ -183,11 +165,7 @@ rustPlatform.buildRustPackage {
 
   meta = {
     description = "Run a command through SSH, deduplicating its stdout or its stdin against indexed blocks";
-    # hashsync-copy-closure is under the Apache License 2.0.
-    license = [
-      (lib.getLicenseFromSpdxId cargoToml.package.license)
-      lib.licenses.asl20
-    ];
+    license = lib.getLicenseFromSpdxId cargoToml.package.license;
     mainProgram = "hashsync";
     platforms = lib.platforms.linux;
   };

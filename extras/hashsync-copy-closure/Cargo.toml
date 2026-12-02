@@ -1,0 +1,15 @@
+[package]
+name = "hashsync-copy-closure"
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-or-later"
+# Not published on crates.io, which also leaves it out of
+# THIRD-PARTY-NOTICES (`scripts/about.toml`).
+publish = false
+
+[lints.rust]
+unsafe_code = "deny"
+
+[[test]]
+name = "e2e"
+harness = false

@@ -52,6 +52,7 @@ fi
 # entry and the --hashsync-path of the runs must not be relative.
 prefix=$(realpath -- "$1")
 hashsync=$prefix/bin/hashsync
+copy_closure=$prefix/bin/hashsync-copy-closure
 
 fail() {
 	echo "install-check: $*" >&2
@@ -83,20 +84,23 @@ esac
 
 step "linked libraries"
 readelf=${READELF:-readelf}
-needed=$("$readelf" --dynamic "$hashsync" | sed -n 's/.*(NEEDED).*\[\(.*\)\]$/\1/p')
-for library in $needed; do
-	case $library in
-	ld-linux*.so.* | ld-musl-*.so.* | libc.so | libc.so.* | libm.so.* | libgcc_s.so.* | \
-		libstdc++.so.* | libpthread.so.* | libdl.so.* | librt.so.*) ;;
-	*) fail "$hashsync links $library" ;;
-	esac
+for bin in "$hashsync" "$copy_closure"; do
+	[ -x "$bin" ] || fail "$bin is not installed"
+	needed=$("$readelf" --dynamic "$bin" | sed -n 's/.*(NEEDED).*\[\(.*\)\]$/\1/p')
+	for library in $needed; do
+		case $library in
+		ld-linux*.so.* | ld-musl-*.so.* | libc.so | libc.so.* | libm.so.* | libgcc_s.so.* | \
+			libstdc++.so.* | libpthread.so.* | libdl.so.* | librt.so.*) ;;
+		*) fail "$bin links $library" ;;
+		esac
+	done
+	# grep reads all of readelf's output: with -q, it could exit at a match before
+	# readelf has written the rest, and readelf, killed by SIGPIPE, would fail the
+	# pipeline and pass the check.
+	if [ "$static" ] && { [ "$needed" ] || "$readelf" --program-headers "$bin" | grep INTERP >/dev/null; }; then
+		fail "$bin is not linked statically"
+	fi
 done
-# grep reads all of readelf's output: with -q, it could exit at a match before
-# readelf has written the rest, and readelf, killed by SIGPIPE, would fail the
-# pipeline and pass the check.
-if [ "$static" ] && { [ "$needed" ] || "$readelf" --program-headers "$hashsync" | grep INTERP >/dev/null; }; then
-	fail "$hashsync is not linked statically"
-fi
 
 # With MIMALLOC_VERBOSE set, mimalloc writes lines that start with its name,
 # the first one when it starts. Such lines must appear exactly when --mimalloc
@@ -156,6 +160,8 @@ chmod +x "$work/bin/ssh"
 
 step "local commands"
 "$hashsync" --version
+"$copy_closure" --version
+"$copy_closure" --help >/dev/null
 "$hashsync" update
 "$hashsync" stats
 "$hashsync" prune

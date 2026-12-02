@@ -582,6 +582,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "hashsync-copy-closure"
+version = "1.0.2"
+
+[[package]]
 name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

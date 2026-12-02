@@ -1,7 +1,15 @@
-[package]
-name = "hashsync"
+[workspace]
+members = [".", "extras/hashsync-copy-closure"]
+default-members = [".", "extras/hashsync-copy-closure"]
+
+[workspace.package]
 version = "1.0.2"
 edition = "2024"
+
+[package]
+name = "hashsync"
+version.workspace = true
+edition.workspace = true
 license = "GPL-3.0-or-later"
 # Not published on crates.io, which also leaves hashsync out of
 # THIRD-PARTY-NOTICES (`scripts/about.toml`).
