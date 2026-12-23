@@ -114,6 +114,13 @@ rustPlatform.buildRustPackage {
   # C++; LZ4, libzstd, and BLAKE3's SIMD code are C. The build scripts
   # compile them with the target compilers that rustPlatform provides.
   # bindgen generates RocksDB's bindings through libclang.
+  #
+  # Keep the bundled C libraries (DESIGN.md §9): nixpkgs's cargoSetupHook
+  # otherwise exports ZSTD_SYS_USE_PKG_CONFIG=1, overriding zstd-sys's
+  # `vendored` feature, even though the `mimalloc` feature calls zstd's
+  # ZSTD_STATIC_LINKING_ONLY allocator API (`ZSTD_create*Ctx_advanced`),
+  # which upstream forbids dynamically linking.
+  dontCargoUseSystemLibs = true;
 
   nativeBuildInputs = [
     installShellFiles
