@@ -798,7 +798,7 @@ pub fn random(len: usize, seed: u64) -> Vec<u8> {
 /// without generating every byte.
 pub fn tiled(count: usize, seed: u64) -> Vec<u8> {
     let mut data = random(BLOCK, seed).repeat(count);
-    for (block_no, block) in data.chunks_exact_mut(BLOCK).enumerate() {
+    for (block_no, block) in data.as_chunks_mut::<BLOCK>().0.iter_mut().enumerate() {
         block[..8].copy_from_slice(&(block_no as u64).to_le_bytes());
     }
     data
