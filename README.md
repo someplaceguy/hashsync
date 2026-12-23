@@ -357,7 +357,7 @@ $ ./shell.sh cargo test     # run the test suite
 $ nix-build                 # full package build, tests, and install checks
 ```
 
-Whenever you add, rename, or remove a command, option, or configuration key, update `docs/hashsync.1` alongside it. The test suite verifies complete 1-to-1 coverage in the man page and automatically regenerates `docs/hashsync.adoc` when it changes.
+Whenever you add, rename, or remove a command, option, or configuration key, update `docs/hashsync.1` alongside it. The test suite verifies complete 1-to-1 coverage in the man page. After any change to the man page, run `scripts/adoc.sh` to regenerate `docs/hashsync.adoc`.
 
 ## License
 

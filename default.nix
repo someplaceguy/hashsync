@@ -128,25 +128,23 @@ rustPlatform.buildRustPackage {
   ]
   ++ lib.optionals shell [
     # `scripts/notices.sh` generates THIRD-PARTY-NOTICES with cargo-about,
-    # and `scripts/release.sh` makes the release tarball with this git and
+    # `scripts/adoc.sh` generates docs/hashsync.adoc with pandoc, and
+    # `scripts/release.sh` makes the release tarball with this git and
     # zstd, so that the tarball depends on nixpkgs rather than on the tools
     # of the host.
     cargo-about
     clippy
     git
+    pandoc
     rustfmt
     zstd
   ];
 
   doCheck = canRun;
 
-  # The transfer tests run rsync with `hashsync ssh` as its remote shell,
-  # and a test of the man page converts it to AsciiDoc with pandoc. The
-  # development shell gets both too, since it builds with checks.
-  nativeCheckInputs = [
-    pandoc
-    rsync
-  ];
+  # The transfer tests run rsync with `hashsync ssh` as its remote shell.
+  # The development shell gets it too, since it builds with checks.
+  nativeCheckInputs = [ rsync ];
 
   postInstall = ''
     installManPage docs/hashsync.1

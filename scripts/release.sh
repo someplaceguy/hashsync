@@ -23,8 +23,10 @@
 # The working copy must have no changes and no description, so that the
 # release commit holds only the changes of the script. The commits after
 # master must have descriptions, since `git push` publishes them as they are.
-# THIRD-PARTY-NOTICES must be up to date, which the script checks with
-# `scripts/notices.sh --check`.
+# Before setting the version, the script runs `scripts/notices.sh` and
+# `scripts/adoc.sh`. If that changes THIRD-PARTY-NOTICES or
+# docs/hashsync.adoc, it stops and leaves the regenerated files in the
+# working copy, for you to commit before the release.
 #
 # The tarball is reproducible: it depends only on the release commit and on
 # the versions of git and zstd, which come from nixpkgs through the
@@ -103,8 +105,12 @@ git_dir=$(jj git root)
 [ ! -s "$git_dir/info/attributes" ] ||
 	fail "$git_dir/info/attributes could change the tarball; empty it first"
 
-step "checking THIRD-PARTY-NOTICES"
-scripts/notices.sh --check
+step "regenerating THIRD-PARTY-NOTICES and docs/hashsync.adoc"
+scripts/notices.sh
+scripts/adoc.sh
+stale=$(jj diff -r @ -T 'path ++ " "')
+[ -z "$stale" ] ||
+	fail "these files were out of date; commit the regenerated versions first: $stale"
 
 release_dir=$(realpath -m ../hashsync-releases)
 tarball=$release_dir/hashsync-$version.tar.zst

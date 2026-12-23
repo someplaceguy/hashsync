@@ -1,4 +1,4 @@
-// Generated from hashsync.1 by a test; edit hashsync.1 instead.
+// Generated from hashsync.1 by scripts/adoc.sh; edit hashsync.1 instead.
 = HASHSYNC
 :revdate: October 27, 2026
 
@@ -38,7 +38,7 @@ The following options apply to all commands, and can be given before or after th
 `--no-human-readable`::
   Print byte counts in bytes instead of with units such as KiB, and the hash list sizes of `bench` as plain numbers.
 `--profile` `name`::
-  Use the profile `name`: the configuration file [.Pa]#~/.config/hashsync/#`name`[.Pa]#.toml#, with the index [.Pa]#~/.cache/hashsync/#`name`[.Pa]#.db# unless the file sets `index++_++path`. The name must not be empty or contain a slash. Without `--profile` or `--config`, the profile `default` is used. The two options cannot be combined, and `bench` accepts neither.
+  Use the profile `name`: the configuration file [.Pa]##~/.config/hashsync/##`name`[.Pa]#.toml#, with the index [.Pa]##~/.cache/hashsync/##`name`[.Pa]#.db# unless the file sets `index++_++path`. The name must not be empty or contain a slash. Without `--profile` or `--config`, the profile `default` is used. The two options cannot be combined, and `bench` accepts neither.
 `-q`, `--quiet`::
   Print only warnings and errors.
 
@@ -143,7 +143,7 @@ The following keys are recognized, all optional:
 `hashlist++_++max++_++age`::
   How long this host keeps cached hash lists after the last transfer that used them, and the temporary files that `hashsync` leaves when it fails: a number of seconds, or a number followed by `s`, `m`, `h` or `d`, at least 1 second. A value below an hour gets a warning, since expiry could then remove the temporary files of a `hashsync` `ssh` that is still running. The default is `30d`.
 `index++_++path`::
-  Directory of the index, a RocksDB database. The default is [.Pa]#~/.cache/hashsync/#`name`[.Pa]#.db# for the file `name`[.Pa]#.toml#.
+  Directory of the index, a RocksDB database. The default is [.Pa]##~/.cache/hashsync/##`name`[.Pa]#.db# for the file `name`[.Pa]##.toml##.
 `roots`::
   The roots to index, as an array of tables written `++[[++roots++]]++`, with the keys described below.
 `strong++_++hash`::
@@ -185,15 +185,15 @@ Paths, patterns and identifiers are byte strings: after TOML parsing, `++\++xHH`
 `XDG++_++CONFIG++_++HOME`::
   Used instead of [.Pa]#~/.config#.
 `XDG++_++RUNTIME++_++DIR`::
-  On the server, the socket that connects the two SSH sessions is in [.Pa]#$XDG++_++RUNTIME++_++DIR/hashsync#, or in [.Pa]#/tmp/hashsync-#`uid` if unset.
+  On the server, the socket that connects the two SSH sessions is in [.Pa]#$XDG++_++RUNTIME++_++DIR/hashsync#, or in [.Pa]##/tmp/hashsync-##`uid` if unset.
 
 The XDG variables are only used if they hold an absolute path.
 
 == FILES
 
-[.Pa]#~/.config/hashsync/#`profile`[.Pa]#.toml#::
+[.Pa]##~/.config/hashsync/##`profile`[.Pa]#.toml#::
   Configuration file of a profile.
-[.Pa]#~/.cache/hashsync/#`profile`[.Pa]#.db/#::
+[.Pa]##~/.cache/hashsync/##`profile`[.Pa]#.db/#::
   Index of a profile, with its lock file [.Pa]#hashsync.lock#.
 [.Pa]#~/.cache/hashsync/account-id#::
   Random identifier of the user's account, which the hash list caches use to tell accounts apart.

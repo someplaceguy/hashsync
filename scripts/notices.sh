@@ -7,29 +7,13 @@
 # binary bundles, with cargo-about, from `scripts/about.toml` and
 # `scripts/about.hbs`:
 #
-#     scripts/notices.sh [--check]
+#     scripts/notices.sh
 #
 # Run it after changing the dependencies or either of those files, and
-# commit the regenerated THIRD-PARTY-NOTICES with the change. With --check,
-# the script leaves the file as it is, and fails if it is out of date;
-# `scripts/release.sh` runs that check before it makes a release.
+# commit the regenerated THIRD-PARTY-NOTICES with the change.
+# `scripts/release.sh` also runs it, and stops if that changes the file.
 
 set -euo pipefail
-
-fail() {
-	echo "notices: $*" >&2
-	exit 1
-}
-
-check=false
-if [ "${1-}" = --check ]; then
-	check=true
-	shift
-fi
-if [ $# -ne 0 ]; then
-	echo "usage: $0 [--check]" >&2
-	exit 2
-fi
 
 cd "$(dirname "$0")/.."
 
@@ -46,12 +30,8 @@ if ! ./shell.sh sh -c 'exec cargo about generate --frozen --fail -c scripts/abou
 	sh "$tmp/notices" "$tmp/about.log" ||
 	[ -s "$tmp/about.log" ]; then
 	cat "$tmp/about.log" >&2
-	fail "cargo about failed or warned; see its messages above"
+	echo "notices: cargo about failed or warned; see its messages above" >&2
+	exit 1
 fi
 
-if $check; then
-	cmp -s "$tmp/notices" THIRD-PARTY-NOTICES ||
-		fail "THIRD-PARTY-NOTICES is out of date; run $0 to update it"
-else
-	mv "$tmp/notices" THIRD-PARTY-NOTICES
-fi
+mv "$tmp/notices" THIRD-PARTY-NOTICES

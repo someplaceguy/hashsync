@@ -10,16 +10,16 @@ with the commands, options, and configuration keys that they describe; tests
 check that each of them has an entry in the man page, and that no other entry
 does.
 
-`docs/hashsync.adoc` is generated from the man page; don't edit it. After a
-change to the man page, a test rewrites it and fails once: run the tests again,
-and keep the new file with the change.
+`docs/hashsync.adoc` is generated from the man page; don't edit it.
+`scripts/adoc.sh` regenerates it with pandoc. Run the script after a change to
+the man page, and keep the regenerated file with the change.
+`scripts/release.sh` also runs it, and stops if that changes the file.
 
 `THIRD-PARTY-NOTICES` holds the licenses of the code that the binary bundles.
 Don't edit it: `scripts/notices.sh` regenerates it with cargo-about, from
 `scripts/about.toml` and `scripts/about.hbs`. Run the script after a change to
 either of them, and keep the regenerated file with the change.
-`scripts/release.sh` checks that the file is up to date, with
-`scripts/notices.sh --check`.
+`scripts/release.sh` also runs it, and stops if that changes the file.
 
 When updating dependencies:
 
