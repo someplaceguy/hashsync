@@ -1074,23 +1074,40 @@ pub fn sleeping_syscall(path: &Path) -> std::io::Result<Option<u64>> {
 
 /// The system call in which a thread of this process sleeps while it runs
 /// `wait`, which must wait until the drop of the returned value of `make`.
-/// The thread tells its ID before the wait, so the wait is the only call
-/// that it can then sleep in. A process can always read the `syscall` files
-/// of its own threads.
+/// `make` should prepare any buffers that `wait` needs so `wait` performs
+/// no allocation after the thread publishes its TID. Any transient `futex`
+/// sleep (such as dynamic-linker locking) is skipped. A process can always
+/// read the `syscall` files of its own threads.
 pub fn sleeping_syscall_of<T: Send + 'static, D>(
     make: impl FnOnce() -> (T, D),
     wait: impl FnOnce(T) + Send + 'static,
 ) -> u64 {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicI32, Ordering};
     let (waited, ends) = make();
-    let (tid_tx, tid_rx) = std::sync::mpsc::channel();
-    let waiter = std::thread::spawn(move || {
-        tid_tx.send(rustix::thread::gettid()).unwrap();
-        wait(waited);
-    });
-    let tid = tid_rx.recv().unwrap().as_raw_nonzero();
+    let tid = Arc::new(AtomicI32::new(0));
+    let waiter = {
+        let tid = Arc::clone(&tid);
+        std::thread::spawn(move || {
+            tid.store(
+                rustix::thread::gettid().as_raw_nonzero().get(),
+                Ordering::Release,
+            );
+            wait(waited);
+        })
+    };
+    let tid = loop {
+        let id = tid.load(Ordering::Acquire);
+        if id != 0 {
+            break id;
+        }
+        std::thread::yield_now();
+    };
     let path = PathBuf::from(format!("/proc/self/task/{tid}/syscall"));
     let nr = loop {
-        if let Some(nr) = sleeping_syscall(&path).unwrap() {
+        if let Some(nr) = sleeping_syscall(&path).unwrap()
+            && nr != libc::SYS_futex as u64
+        {
             break nr;
         }
         std::thread::sleep(Duration::from_millis(1));

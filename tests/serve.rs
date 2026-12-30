@@ -226,9 +226,12 @@ fn send_buffer() -> usize {
 fn blocking_send_syscall() -> u64 {
     let size = 4 * send_buffer();
     sleeping_syscall_of(
-        || UnixStream::pair().unwrap(),
-        move |mut full| {
-            let (header, payload) = ([0; 5], vec![0; size]);
+        || {
+            let (full, other) = UnixStream::pair().unwrap();
+            ((full, vec![0; size]), other)
+        },
+        |(mut full, payload)| {
+            let header = [0; 5];
             let parts = [IoSlice::new(&header), IoSlice::new(&payload)];
             while full.write_vectored(&parts).is_ok() {}
         },

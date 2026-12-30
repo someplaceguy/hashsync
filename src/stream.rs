@@ -1780,17 +1780,36 @@ pub(crate) mod tests {
 
     /// The system call in which `poll_fds` sleeps, `ppoll` or `poll`, by
     /// its number on this architecture. A new thread waits for a pipe that
-    /// nothing writes. It tells its ID before the wait, so the wait is the
-    /// only call that it can then sleep in. The drop of the write end ends
-    /// the wait.
+    /// nothing writes. The TID is published atomically before the wait,
+    /// and any transient `futex` sleep (such as dynamic-linker locking) is
+    /// skipped. The drop of the write end ends the wait.
     fn poll_syscall() -> u64 {
+        use std::sync::atomic::{AtomicI32, Ordering};
         let (reader, writer) = std::io::pipe().unwrap();
-        let (tid_tx, tid_rx) = std::sync::mpsc::channel();
-        let waits = std::thread::spawn(move || {
-            tid_tx.send(rustix::thread::gettid()).unwrap();
-            poll_fds(&mut [PollFd::new(&reader, PollFlags::IN)]);
-        });
-        let (nr, _) = sleeping_syscall(tid_rx.recv().unwrap());
+        let tid = Arc::new(AtomicI32::new(0));
+        let waits = {
+            let tid = Arc::clone(&tid);
+            std::thread::spawn(move || {
+                tid.store(
+                    rustix::thread::gettid().as_raw_nonzero().get(),
+                    Ordering::Release,
+                );
+                poll_fds(&mut [PollFd::new(&reader, PollFlags::IN)]);
+            })
+        };
+        let tid = loop {
+            if let Some(tid) = rustix::thread::Pid::from_raw(tid.load(Ordering::Acquire)) {
+                break tid;
+            }
+            std::thread::yield_now();
+        };
+        let nr = loop {
+            let (nr, _) = sleeping_syscall(tid);
+            if nr != libc::SYS_futex as u64 {
+                break nr;
+            }
+            std::thread::yield_now();
+        };
         drop(writer);
         waits.join().unwrap();
         nr
