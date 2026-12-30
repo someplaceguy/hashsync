@@ -83,13 +83,17 @@ unsafe_code = "deny"
 # the test profile, which needs unwinding for the test harness.
 [profile.dev]
 panic = "abort"
+debug = true
 
+# Line tables give file, line, and inlined frames in release backtraces
+# (including Nix `checkPhase` tests, and C/C++ dependencies such as
+# `librocksdb-sys` via `cc`'s `-g1`). `default.nix`'s `fixupPhase` still
+# strips debug information from the installed binaries by default.
 [profile.release]
 panic = "abort"
+debug = "line-tables-only"
 
 # RocksDB's C++ code, also in development builds: optimized, so that the
-# tests that write many rows run fast, and without debug information,
-# which would make every test binary large and slow to link.
+# tests that write many rows run fast.
 [profile.dev.package.librocksdb-sys]
 opt-level = 3
-debug = false
