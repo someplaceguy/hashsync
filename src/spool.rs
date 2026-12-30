@@ -184,6 +184,15 @@ impl Spool {
     pub fn is_stopped(&self) -> bool {
         self.shared.lock().stopped
     }
+
+    /// Wait until the spool's writer blocks for room at the limit, with no
+    /// deadline.
+    #[cfg(test)]
+    pub fn wait_for_writer(&self) {
+        while !self.shared.lock().writer_waits {
+            std::thread::yield_now();
+        }
+    }
 }
 
 impl Spool {

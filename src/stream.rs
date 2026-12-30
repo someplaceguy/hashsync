@@ -2009,7 +2009,7 @@ pub(crate) mod tests {
         // EPIPE, or kills it with SIGPIPE, as in a local pipeline (DESIGN.md
         // §6.6). A reader that waited for bytes or room alone would hang the
         // test.
-        for (before, limit, waits) in [(&b""[..], u64::MAX, 2), (b"full", 0, 0)] {
+        for (before, limit, waits_in_poll) in [(&b""[..], u64::MAX, true), (b"full", 0, false)] {
             let (dir, _tempdir) = tmp_data();
             let (writer, spool) = Spool::pipe(dir, limit);
             let stop = Stop::sending(spool.stopper());
@@ -2024,11 +2024,12 @@ pub(crate) mod tests {
                 })
             };
             let tid = tid_rx.recv().unwrap();
-            match waits {
+            if waits_in_poll {
                 // A wait in a poll of the pipe and the stop pipe.
-                2 => wait_for_poll(tid, 2),
+                wait_for_poll(tid, 2);
+            } else {
                 // A wait for room in the spool, on its condition variable.
-                _ => wait_for_syscall(tid, libc::SYS_futex as u64),
+                spool.wait_for_writer();
             }
             assert!(reads_the_pipe_of(&command), "the reader closed the pipe");
             stop.raise();
