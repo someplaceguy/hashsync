@@ -1,0 +1,4 @@
+# Show a backtrace when a test or another process that Cargo runs panics,
+# unless the caller sets RUST_BACKTRACE itself.
+[env]
+RUST_BACKTRACE = "1"
