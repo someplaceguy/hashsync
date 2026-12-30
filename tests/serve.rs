@@ -26,7 +26,7 @@ mod common;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::io::{BufReader, IoSlice, Read, Write};
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsFd, AsRawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::ExitStatusExt;
@@ -43,7 +43,7 @@ use common::{
     wait_until_asleep,
 };
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
-use rustix::fs::{CWD, Mode, OFlags, mkfifoat};
+use rustix::fs::{CWD, Mode, OFlags, fcntl_getfl, fcntl_setfl, mkfifoat};
 use rustix::io::{Errno, retry_on_intr};
 use rustix::process::{Pid, PidfdFlags, Signal, kill_process, pidfd_open};
 use rustix::thread::{CpuSet, sched_getaffinity, sched_setaffinity};
@@ -672,11 +672,48 @@ struct Serve {
 }
 
 impl Drop for Serve {
-    /// A failed test must not leave `serve` running. After `wait`, `kill`
-    /// sends nothing.
+    /// A failed test must not leave `serve` running, and when a test
+    /// panics before `finish`, surface what `serve` exited with (if it had
+    /// ended already) and whatever it wrote to stderr.
     fn drop(&mut self) {
-        let _ = self.child.kill();
+        let ended = self.child.try_wait().ok().flatten();
+        if ended.is_none() {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+        if std::thread::panicking()
+            && let Some(pipe) = self.child.stderr.take()
+        {
+            let stderr = drain_nonblocking(pipe);
+            if let Some(status) = ended {
+                eprintln!("serve ended with {status}");
+            }
+            if !stderr.is_empty() {
+                eprintln!("serve stderr:\n{}", String::from_utf8_lossy(&stderr));
+            }
+        }
     }
+}
+
+/// Read every byte already waiting in `pipe` without blocking, so `Drop`
+/// cannot hang even if a descendant still holds the write end open, and
+/// cannot panic while unwinding.
+fn drain_nonblocking(pipe: impl AsFd) -> Vec<u8> {
+    let Ok(flags) = fcntl_getfl(&pipe) else {
+        return Vec::new();
+    };
+    if fcntl_setfl(&pipe, flags | OFlags::NONBLOCK).is_err() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let mut buf = [0u8; 4096];
+    loop {
+        match retry_on_intr(|| rustix::io::read(&pipe, &mut buf)) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => out.extend_from_slice(&buf[..n]),
+        }
+    }
+    out
 }
 
 impl Serve {

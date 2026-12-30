@@ -926,13 +926,19 @@ pub fn proc_state(dir: impl AsRef<Path>) -> Option<char> {
 /// parent reaps it.
 pub fn wait_until_asleep(pid: u32) {
     loop {
-        // A thread that ends meanwhile has no state.
+        assert!(
+            !matches!(proc_state(format!("/proc/{pid}")), Some('Z') | None),
+            "the process ended"
+        );
+        // A thread that ends meanwhile can briefly report `Z` or `X` in
+        // `/proc/PID/task/TID/stat` while the kernel's `exit_notify`
+        // auto-reaps it, or disappear altogether; wait until it is gone
+        // and every remaining thread sleeps.
         let states: Vec<Option<char>> = std::fs::read_dir(format!("/proc/{pid}/task"))
             .unwrap()
-            .map(|task| proc_state(task.unwrap().path()))
+            .map(|task| task.ok().and_then(|task| proc_state(task.path())))
             .collect();
-        assert!(!states.contains(&Some('Z')), "the process ended");
-        if states.iter().all(|&state| state == Some('S')) {
+        if !states.is_empty() && states.iter().all(|&state| state == Some('S')) {
             return;
         }
         std::thread::sleep(Duration::from_millis(1));
