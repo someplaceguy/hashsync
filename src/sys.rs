@@ -308,7 +308,7 @@ unsafe extern "C" {}
 /// it is created, and uses it for the objects that it creates, such as
 /// the worker threads' contexts and buffers.
 ///
-/// In libzstd 1.5.7, one exception remains: with worker threads,
+/// In libzstd 1.6.0, one exception remains: with worker threads,
 /// long-distance matching allocates its tables through libc `malloc`. zstd
 /// takes their allocator from the compression parameters, which never get
 /// the context's allocator (`ZSTDMT_serialState_reset`).
@@ -321,8 +321,9 @@ fn zstd_mimalloc() -> zstd_sys::ZSTD_customMem {
     unsafe extern "C" fn alloc(_opaque: *mut c_void, size: usize) -> *mut c_void {
         // SAFETY: `mi_malloc` accepts any size.
         let p = unsafe { mi_malloc(size) };
-        // zstd writes zeros through the null result of a failed calloc
-        // (`ZSTD_customCalloc`). End the process before that.
+        // End the process here, as a failed allocation in Rust or RocksDB
+        // does. With a null result, zstd returns an error, which the
+        // decoder reports as invalid data from the peer.
         assert!(!p.is_null(), "zstd cannot allocate {size} bytes");
         p
     }
@@ -616,7 +617,7 @@ pub fn set_var_for_tests(key: &str, value: &std::ffi::OsStr) {
 #[cfg(test)]
 mod tests {
     #[cfg(feature = "mimalloc")]
-    use libmimalloc_sys::mi_is_in_heap_region;
+    use libmimalloc_sys::mi_any_heap_contains;
     use zstd_sys::ZSTD_EndDirective;
 
     use super::{ZstdCCtx, ZstdDCtx};
@@ -658,8 +659,8 @@ mod tests {
         // SAFETY: `malloc` has no preconditions.
         let p = unsafe { libc::malloc(64) };
         assert!(!p.is_null());
-        // SAFETY: `mi_is_in_heap_region` accepts any pointer.
-        let interposed = unsafe { mi_is_in_heap_region(p) };
+        // SAFETY: `mi_any_heap_contains` accepts any pointer.
+        let interposed = unsafe { mi_any_heap_contains(p) };
         // SAFETY: `p` came from `malloc` and is freed one time.
         unsafe { libc::free(p) };
         assert!(
@@ -675,8 +676,8 @@ mod tests {
     #[test]
     fn global_allocator_is_mimalloc() {
         let heap = Box::new([0u8; 64]);
-        // SAFETY: `mi_is_in_heap_region` accepts any pointer.
-        assert!(unsafe { mi_is_in_heap_region(heap.as_ptr().cast()) });
+        // SAFETY: `mi_any_heap_contains` accepts any pointer.
+        assert!(unsafe { mi_any_heap_contains(heap.as_ptr().cast()) });
     }
 
     /// RocksDB allocates through mimalloc (`src/cxx_allocation.cc`). A
@@ -693,8 +694,8 @@ mod tests {
         // Longer than the 15 bytes that a `std::string` holds inline.
         db.put(b"key", [7u8; 100]).unwrap();
         let value = db.get_pinned(b"key").unwrap().unwrap();
-        // SAFETY: `mi_is_in_heap_region` accepts any pointer.
-        assert!(unsafe { mi_is_in_heap_region(value.as_ptr().cast()) });
+        // SAFETY: `mi_any_heap_contains` accepts any pointer.
+        assert!(unsafe { mi_any_heap_contains(value.as_ptr().cast()) });
     }
 
     /// zstd allocates through mimalloc, starting with its contexts.
@@ -702,10 +703,10 @@ mod tests {
     #[test]
     fn zstd_allocates_through_mimalloc() {
         let (cctx, dctx) = (ZstdCCtx::new(1, 0, None).unwrap(), ZstdDCtx::new());
-        // SAFETY: `mi_is_in_heap_region` accepts any pointer.
+        // SAFETY: `mi_any_heap_contains` accepts any pointer.
         unsafe {
-            assert!(mi_is_in_heap_region(cctx.ptr.as_ptr().cast()));
-            assert!(mi_is_in_heap_region(dctx.ptr.as_ptr().cast()));
+            assert!(mi_any_heap_contains(cctx.ptr.as_ptr().cast()));
+            assert!(mi_any_heap_contains(dctx.ptr.as_ptr().cast()));
         }
     }
 }

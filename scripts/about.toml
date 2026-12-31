@@ -104,15 +104,23 @@ checksum = "ce4868c8e4ebe47a7d4b3c93dbf6b802033e5ae2fa7638098173f80836daac60"
 path = "zstd/LICENSE"
 checksum = "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8"
 
-# mimalloc version 3, which the crate builds unless its `v2` feature is on.
-# The library and the crate's own code are both MIT.
+# mimalloc, and the code of the crates `libmimalloc-sys` and `mimalloc`,
+# which comes from the library's repository and has the same MIT license.
+# Only `libmimalloc-sys` contains the license file. Without the second entry,
+# cargo-about would write the MIT template for `mimalloc`, with placeholders
+# instead of the copyright holders, and it wouldn't warn. The path in that
+# entry has the version of `libmimalloc-sys`: change it when you update the
+# crates.
 [libmimalloc-sys.clarify]
 license = "MIT"
 
 [[libmimalloc-sys.clarify.files]]
-path = "LICENSE.txt"
-checksum = "a08554fab028af3af047e8588d32d019662c1b1bf07959a195a2f75fe340726b"
+path = "mimalloc/LICENSE"
+checksum = "82ade5d7d9b029044b5fbbc326207fc47c2d44ee4dd71e8a559c36d728217de9"
 
-[[libmimalloc-sys.clarify.files]]
-path = "c_src/mimalloc/v3/LICENSE"
+[mimalloc.clarify]
+license = "MIT"
+
+[[mimalloc.clarify.files]]
+path = "../libmimalloc-sys-3.7.3/mimalloc/LICENSE"
 checksum = "82ade5d7d9b029044b5fbbc326207fc47c2d44ee4dd71e8a559c36d728217de9"
