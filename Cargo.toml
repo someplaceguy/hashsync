@@ -3,7 +3,7 @@ members = [".", "extras/hashsync-copy-closure"]
 default-members = [".", "extras/hashsync-copy-closure"]
 
 [workspace.package]
-version = "1.0.2"
+version = "1.1.0"
 edition = "2024"
 
 [package]

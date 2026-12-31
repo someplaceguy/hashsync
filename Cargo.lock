@@ -564,7 +564,7 @@ dependencies = [
 
 [[package]]
 name = "hashsync"
-version = "1.0.2"
+version = "1.1.0"
 dependencies = [
  "blake3",
  "bstr",
@@ -593,7 +593,7 @@ dependencies = [
 
 [[package]]
 name = "hashsync-copy-closure"
-version = "1.0.2"
+version = "1.1.0"
 
 [[package]]
 name = "heck"
