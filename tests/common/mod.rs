@@ -964,16 +964,23 @@ impl Drop for KillOnDrop {
 /// the ptrace access that a parent has. Fail when the process has ended.
 pub fn wait_for_lock_wait(pid: u32) {
     loop {
-        assert_ne!(
-            proc_state(format!("/proc/{pid}")),
-            Some('Z'),
+        assert!(
+            !matches!(proc_state(format!("/proc/{pid}")), Some('Z') | None),
             "the process ended"
         );
         let tasks = std::fs::read_dir(format!("/proc/{pid}/task")).unwrap();
         for task in tasks.flatten() {
-            // A thread that ends meanwhile has no file any more.
-            let Ok(syscall) = std::fs::read_to_string(task.path().join("syscall")) else {
-                continue;
+            let path = task.path().join("syscall");
+            let syscall = match std::fs::read_to_string(&path) {
+                Ok(syscall) => syscall,
+                // A thread that ends meanwhile has no file any more.
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::NotFound
+                        || e.raw_os_error() == Some(libc::ESRCH) =>
+                {
+                    continue;
+                }
+                Err(e) => panic!("cannot read {}: {e}", path.display()),
             };
             let fields: Vec<&str> = syscall.split_whitespace().collect();
             let argument = |i: usize| {
@@ -983,7 +990,7 @@ pub fn wait_for_lock_wait(pid: u32) {
             };
             // A running thread has no number; one that sleeps outside a
             // system call has -1.
-            if fields.first().is_some_and(|nr| nr.parse::<u64>().is_ok())
+            if fields.first().and_then(|nr| nr.parse().ok()) == Some(libc::SYS_fcntl as u64)
                 && argument(2) == Some(libc::F_OFD_SETLKW as u64)
             {
                 return;

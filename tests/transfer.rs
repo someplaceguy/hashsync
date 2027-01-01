@@ -146,12 +146,16 @@ cd "$HOME"
 # the other, so a relay that opened its own would wait forever, with the
 # client's stderr, if the client killed this shell first. The first open
 # reads and writes, so that it waits for nothing.
+# Use `dd` rather than `cat`: GNU coreutils 9.11+ `cat` copies from a
+# FIFO to a regular file with `splice`, which updates a shared file
+# offset without Linux's `f_pos_lock` and can overwrite concurrent
+# client writes on stderr, whereas `ssh` uses `write`.
 if [ -z "${{{DIRECT_PIPES}:-}}" ]; then
     relay="$XDG_RUNTIME_DIR/ssh-stderr.$$"
     mkfifo "$relay"
     exec 4<>"$relay" 5<"$relay" 6>"$relay" 4<&-
     rm "$relay"
-    cat <&5 3>&1 >&2 5<&- 6>&- &
+    dd bs=65536 status=none <&5 3>&1 >&2 5<&- 6>&- &
     exec 2>&6 5<&- 6>&-
 fi
 exec /bin/sh -c "$1"
@@ -6096,16 +6100,23 @@ exit $status"#,
 /// process has ended.
 fn wait_for_stderr_write(pid: u32) {
     loop {
-        assert_ne!(
-            proc_state(format!("/proc/{pid}")),
-            Some('Z'),
+        assert!(
+            !matches!(proc_state(format!("/proc/{pid}")), Some('Z') | None),
             "the process ended"
         );
         let tasks = std::fs::read_dir(format!("/proc/{pid}/task")).unwrap();
         for task in tasks.flatten() {
-            // A thread that ends meanwhile has no file any more.
-            let Ok(syscall) = std::fs::read_to_string(task.path().join("syscall")) else {
-                continue;
+            let path = task.path().join("syscall");
+            let syscall = match std::fs::read_to_string(&path) {
+                Ok(syscall) => syscall,
+                // A thread that ends meanwhile has no file any more.
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::NotFound
+                        || e.raw_os_error() == Some(libc::ESRCH) =>
+                {
+                    continue;
+                }
+                Err(e) => panic!("cannot read {}: {e}", path.display()),
             };
             let fields: Vec<&str> = syscall.split_whitespace().collect();
             if fields.first().and_then(|nr| nr.parse().ok()) == Some(libc::SYS_write as u64)
@@ -6145,8 +6156,7 @@ fn a_reader_that_waits_during_a_runs_update_gets_in_while_the_run_goes_on() {
         transfer.update_receiver(direction, &[]);
         let index = transfer.receiver_index(direction);
         let held = exclusive_lock(&index);
-        let go = transfer.env.path("go");
-        mkfifoat(CWD, &go, Mode::RUSR | Mode::WUSR).unwrap();
+        let mut go = Gate::new(transfer.env.path("go"));
         let (mut stderr, stderr_writer) = std::io::pipe().unwrap();
         // Another open file description of the pipe, whose O_NONBLOCK leaves
         // the writes of the run blocking.
@@ -6156,7 +6166,7 @@ fn a_reader_that_waits_during_a_runs_update_gets_in_while_the_run_goes_on() {
             Mode::empty(),
         )
         .unwrap();
-        let script = format!("read go <'{}'", go.display());
+        let script = format!("read go <'{}'", go.path.display());
         let (stdin, producer) = std::io::pipe().unwrap();
         let client = transfer
             .invocation_in(direction, &[EXACT], &refs(&args(&[&script])))
@@ -6202,7 +6212,7 @@ fn a_reader_that_waits_during_a_runs_update_gets_in_while_the_run_goes_on() {
             client.0.try_wait().unwrap().is_none(),
             "{direction:?}: the run ended before stats did"
         );
-        std::fs::write(&go, b"go\n").unwrap();
+        go.release();
         let status = client.0.wait().unwrap();
         let text = String::from_utf8_lossy(&drained.join().unwrap()).into_owned();
         assert!(status.success(), "{direction:?}: run failed:\n{text}");
@@ -6335,7 +6345,7 @@ fn a_run_says_when_it_waits_for_the_update_at_the_start() {
             let stderr = transfer.env.path("stderr");
             let client = invocation
                 .stdout(Stdio::null())
-                .stderr(File::create(&stderr).unwrap())
+                .stderr(stderr_file(&stderr))
                 .spawn()
                 .unwrap();
             let mut client = KillOnDrop(client);
@@ -6390,7 +6400,7 @@ fn a_note_says_how_much_of_the_stream_went_before_its_whole_list() {
             .invocation_in(direction, &[EXACT], &refs(&args(&["cat"])))
             .stdin(stdin)
             .stdout(Stdio::piped())
-            .stderr(File::create(&stderr).unwrap())
+            .stderr(stderr_file(&stderr))
             .spawn()
             .unwrap();
         let mut client = KillOnDrop(client);
@@ -6637,9 +6647,8 @@ fn the_client_lets_go_of_stdin_and_stdout_once_their_streams_are_done() {
     // index, such as another run, would wait the same way.
     let transfer = Transfer::new(&[]);
     transfer.env.write("tree/blocks", &tiled(4, 78));
-    let go = transfer.env.path("go");
-    mkfifoat(CWD, &go, Mode::RUSR | Mode::WUSR).unwrap();
-    let script = format!("echo done; exec <&- >&-; read go <'{}'", go.display());
+    let mut go = Gate::new(transfer.env.path("go"));
+    let script = format!("echo done; exec <&- >&-; read go <'{}'", go.path.display());
     let (stdin, mut producer) = std::io::pipe().unwrap();
     let client = transfer
         .invocation(&[EXACT], &refs(&args(&[&script])))
@@ -6664,7 +6673,7 @@ fn the_client_lets_go_of_stdin_and_stdout_once_their_streams_are_done() {
         }
     }
     assert_running(&mut client);
-    std::fs::write(&go, b"go\n").unwrap();
+    go.release();
     succeeded(output_of(client));
 }
 
@@ -6686,14 +6695,13 @@ fn the_clients_update_after_the_command_does_not_wait_for_the_servers() {
     transfer.env.write("server-tree/blocks", &tiled(4, 80));
     transfer.update_receiver(Direction::Pull, &[]);
     transfer.update_receiver(Direction::Push, &[]);
-    let go = transfer.env.path("go");
-    mkfifoat(CWD, &go, Mode::RUSR | Mode::WUSR).unwrap();
+    let mut go = Gate::new(transfer.env.path("go"));
     let stderr = transfer.env.path("stderr");
-    let script = format!("read go <'{}'", go.display());
+    let script = format!("read go <'{}'", go.path.display());
     let client = transfer
         .both(&[], &refs(&args(&[&script])))
         .stdout(Stdio::piped())
-        .stderr(File::create(&stderr).unwrap())
+        .stderr(stderr_file(&stderr))
         .spawn()
         .unwrap();
     let mut client = KillOnDrop(client);
@@ -6701,15 +6709,26 @@ fn the_clients_update_after_the_command_does_not_wait_for_the_servers() {
     let lock_file = index.join("hashsync.lock");
     wait_for_the_release_after_the_update(&mut client, Direction::Push, &stderr, &lock_file);
     let lock = shared_lock(&index);
-    std::fs::write(&go, b"go\n").unwrap();
+    go.release();
     wait_for_lock_wait(update_after_the_command_of(server_of(client.0.id())));
     // The note of the client's update after the command follows the note
-    // that it begins.
+    // that it begins. A failed update only warns and leaves the client
+    // waiting on the server (which waits on `lock`), so fail at once on a
+    // client warning instead of hanging.
     let begins = "hashsync: updating index after the command\n";
     wait_for_bytes(&stderr, std::slice::from_mut(&mut client), |bytes| {
         let text = String::from_utf8_lossy(bytes);
-        text.split_once(begins)
-            .is_some_and(|(_, after)| after.contains("hashsync: updated index in "))
+        let Some((_, after)) = text.split_once(begins) else {
+            return false;
+        };
+        if after.contains("hashsync: updated index in ") {
+            return true;
+        }
+        assert!(
+            !after.contains("hashsync: warning: "),
+            "the client's update after the command warned:\n{text}"
+        );
+        false
     });
     drop(lock);
     let mut output = output_of(client);
@@ -6840,15 +6859,14 @@ fn two_pushes_in_a_pipeline_end_when_the_first_updates_after_the_command() {
     transfer.env.write("server-tree/blocks", &tiled(4, 83));
     transfer.update_receiver(Direction::Push, &[]);
     let lock = transfer.server_index().join("hashsync.lock");
-    let go = transfer.env.path("go");
-    mkfifoat(CWD, &go, Mode::RUSR | Mode::WUSR).unwrap();
+    let mut go = Gate::new(transfer.env.path("go"));
     let first_stderr = transfer.env.path("first-stderr");
     let (pipe_in, pipe_out) = std::io::pipe().unwrap();
-    let script = format!("read go <'{}'; echo x", go.display());
+    let script = format!("read go <'{}'; echo x", go.path.display());
     let first = transfer
         .push(&[EXACT], &refs(&args(&[&script])))
         .stdout(pipe_out)
-        .stderr(File::create(&first_stderr).unwrap())
+        .stderr(stderr_file(&first_stderr))
         .spawn()
         .unwrap();
     let mut first = KillOnDrop(first);
@@ -6870,7 +6888,7 @@ fn two_pushes_in_a_pipeline_end_when_the_first_updates_after_the_command() {
     let mut second = KillOnDrop(second);
     let receiver = server_of(second.0.id());
     wait_for_shared_lock(&mut second, receiver, &lock);
-    std::fs::write(&go, b"go\n").unwrap();
+    go.release();
     let mut first = output_of(first);
     first.stderr = std::fs::read(&first_stderr).unwrap();
     succeeded(first);
@@ -7190,12 +7208,11 @@ fn the_forward_stream_stops_while_the_deduplicated_backward_stream_goes_on() {
     let blocks = tiled(16, 63);
     transfer.env.write("tree/blocks", &blocks);
     let closed = transfer.env.path("closed");
-    let go = transfer.env.path("go");
-    mkfifoat(CWD, &go, Mode::RUSR | Mode::WUSR).unwrap();
+    let mut go = Gate::new(transfer.env.path("go"));
     let script = format!(
         "head -c 4 >/dev/null; exec <&-; : >'{}'; read go <'{}'; cat '{}'",
         closed.display(),
-        go.display(),
+        go.path.display(),
         transfer.env.path("tree/blocks").display()
     );
     let (stdin, mut producer) = std::io::pipe().unwrap();
@@ -7217,7 +7234,7 @@ fn the_forward_stream_stops_while_the_deduplicated_backward_stream_goes_on() {
     producer.write_all(&random(64 << 10, 64)).unwrap();
     // The stdin stays open, so only the stop ends the reader.
     wait_for_thread(client.0.id(), "stdin-reader", false);
-    std::fs::write(&go, b"go\n").unwrap();
+    go.release();
     let output = succeeded(output_of(client));
     drop(producer);
     assert!(output.stdout == blocks, "the output differs");
@@ -7305,6 +7322,18 @@ exec '{hashsync}' "$@"
     );
     write_script(&wrapper, script);
     wrapper
+}
+
+/// Create a fresh file at `path` for a run's stderr, in append mode: the
+/// client, its child processes, and the fake ssh's stderr relay share that
+/// open file description, so `O_APPEND` keeps their writes at the end of
+/// the file and prevents Linux `splice` from overwriting concurrent writes.
+fn stderr_file(path: &std::path::Path) -> File {
+    std::fs::OpenOptions::new()
+        .create_new(true)
+        .append(true)
+        .open(path)
+        .unwrap()
 }
 
 /// Wait until `path` exists, polling with no deadline, while every one of
@@ -7418,7 +7447,7 @@ fn two_runs_in_opposite_directions_with_both_streams_deduplicated_both_end() {
             .arg("cat")
             .stdin(File::open(&path).unwrap())
             .stdout(Stdio::piped())
-            .stderr(File::create(&stderrs[i]).unwrap())
+            .stderr(stderr_file(&stderrs[i]))
             .spawn()
             .unwrap();
         clients.push(KillOnDrop(client));
@@ -7479,7 +7508,7 @@ fn a_rebuild_of_an_index_before_its_host_opens_it_again_ends_the_run() {
         let client = transfer
             .both(&["--wait"], &refs(&args(&["cat"])))
             .stdout(Stdio::piped())
-            .stderr(File::create(&stderr).unwrap())
+            .stderr(stderr_file(&stderr))
             .spawn()
             .unwrap();
         let mut client = KillOnDrop(client);
